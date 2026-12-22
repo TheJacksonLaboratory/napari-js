@@ -5,6 +5,33 @@ All notable changes to napari-js are documented here. The format roughly follows
 
 ## [Unreleased]
 
+### Added
+
+- **Free 3D rotation: the `'orbit'` drag mode.** `setCameraDragMode('orbit')` turns the scene around
+  the screen's own axes, in any direction, where `'rotate'` (the default) stays a turntable around
+  the world's vertical axis. `CameraDragMode` gains `'orbit'`.
+- **`Camera3D.orbitFree(dYaw, dPitch)`, `Camera3D.roll` and `Camera3D.up()`**: free rotation from
+  code, the camera's turn around its line of sight, and the world direction that is up on screen.
+  `pan` follows a rolled camera.
+
+### Changed
+
+- **`Camera3D.elevation` can take any value**, no longer only within ±90°. Code that builds its own
+  view matrix must take `Camera3D.up()`, not +y, as up.
+- **Setting `Camera3D.dragMode` to `'rotate'` levels a rolled camera** (`roll = 0`) and emits
+  `changed`: a turntable's axis is vertical.
+
+### Fixed
+
+- **3D rotation has no vertical limit.** `Camera3D.orbit` clamped the elevation to ±90°, so a volume
+  could be spun endlessly but never turned over. It now goes over the poles, without a jump. A
+  turntable drag that starts upside down still moves the near side with the pointer horizontally.
+
+## [0.20.1]
+
+A zoomed tiled image keeps every channel at the best resolution already loaded while its tiles
+load, and stops fetching the tiles the view has left.
+
 ### Fixed
 
 - **A tiled image keeps the best resolution at hand while tiles load, for every layer.** Zooming in

@@ -15,12 +15,27 @@ describe('Camera3D', () => {
     expect(z).toBeCloseTo(10, 5);
   });
 
-  it('clamps elevation away from the poles', () => {
+  it('tilts over the poles with no limit, without a jump in the view', () => {
     const c = new Camera3D();
     c.elevation = 0;
-    c.orbit(0, 100); // huge upward tilt
-    expect(c.elevation).toBeLessThan(Math.PI / 2);
-    expect(c.elevation).toBeGreaterThan(0);
+    let prev = c.viewProjection(800, 600);
+    for (let i = 0; i < 700; i++) {
+      c.orbit(0, 0.01); // more than a full turn
+      const next = c.viewProjection(800, 600);
+      for (let k = 0; k < 16; k++) expect(Math.abs(next[k] - prev[k])).toBeLessThan(0.1);
+      prev = next;
+    }
+    expect(c.elevation).toBeCloseTo(7, 6);
+  });
+
+  it('keeps a finite view exactly at the poles', () => {
+    for (const elevation of [Math.PI / 2, -Math.PI / 2]) {
+      const c = new Camera3D();
+      c.elevation = elevation;
+      expect(c.viewProjection(800, 600).every(Number.isFinite)).toBe(true);
+      c.pan(10, 10, 600);
+      expect(c.target.every(Number.isFinite)).toBe(true);
+    }
   });
 
   it('emits changed on orbit/zoom and frames a volume', () => {
@@ -59,6 +74,111 @@ describe('Camera3D', () => {
     c.pan(100, 0, 600); // horizontal drag → target shifts along x
     const after = c.target;
     expect(after[0]).not.toBeCloseTo(before[0], 3);
+    expect(n).toBe(1);
+  });
+});
+
+describe('Camera3D.orbitFree', () => {
+  const dot = (a: number[], b: number[]): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const close = (a: number[], b: number[], digits = 9): void =>
+    a.forEach((v, i) => expect(v).toBeCloseTo(b[i], digits));
+  /** A camera at distance 1 from the origin, so `eye()` is its back axis. */
+  const camera = (azimuth: number, elevation: number, roll = 0): Camera3D => {
+    const c = new Camera3D();
+    c.distance = 1;
+    Object.assign(c, { azimuth, elevation, roll });
+    return c;
+  };
+
+  it('is the turntable for a level camera at elevation 0', () => {
+    for (const [yaw, pitch] of [
+      [0.3, 0],
+      [0, 0.3],
+    ]) {
+      const free = camera(0.7, 0);
+      const table = camera(0.7, 0);
+      free.orbitFree(yaw, pitch);
+      table.orbit(yaw, pitch);
+      close(free.eye(), table.eye());
+      close(free.up(), table.up());
+    }
+  });
+
+  it('turns around the camera’s own up axis, where the turntable keeps the world’s', () => {
+    const free = camera(0.7, 0.9);
+    const up = free.up();
+    free.orbitFree(0.5, 0);
+    close(free.up(), up); // its own up axis is the axis of the turn
+    expect(free.roll).not.toBeCloseTo(0, 2);
+
+    const table = camera(0.7, 0.9);
+    table.orbit(0.5, 0);
+    expect(table.roll).toBe(0);
+    expect(table.elevation).toBe(0.9);
+  });
+
+  it('turns by the drag’s angle at any pose, the poles included', () => {
+    for (const [az, el, roll] of [
+      [0.7, 0.5, 0],
+      [2, Math.PI / 2, 0],
+      [-1, -Math.PI / 2, 1.2],
+      [0.4, 2.5, -2],
+      [3, -0.3, 3],
+    ]) {
+      const c = camera(az, el, roll);
+      const before = c.eye();
+      c.orbitFree(0.03, 0.04);
+      expect(Math.acos(dot(before, c.eye()))).toBeCloseTo(0.05, 6);
+      expect(dot(c.eye(), c.up())).toBeCloseTo(0, 9);
+    }
+  });
+
+  it('comes back after a full turn, and is undone by the opposite drag', () => {
+    const c = camera(0.7, 0.5, 0.3);
+    const [eye, up] = [c.eye(), c.up()];
+    for (let i = 0; i < 100; i++) c.orbitFree((0.6 * 2 * Math.PI) / 100, (0.8 * 2 * Math.PI) / 100);
+    close(c.eye(), eye, 6);
+    close(c.up(), up, 6);
+    c.orbitFree(0.4, -0.7);
+    c.orbitFree(-0.4, 0.7);
+    close(c.eye(), eye, 6);
+    close(c.up(), up, 6);
+  });
+
+  it('emits once per turn, and not for none', () => {
+    const c = new Camera3D();
+    let n = 0;
+    c.changed.connect(() => n++);
+    c.orbitFree(0, 0);
+    expect(n).toBe(0);
+    c.orbitFree(0.1, 0.1);
+    expect(n).toBe(1);
+  });
+
+  it('pans along the rolled screen axes', () => {
+    const c = camera(0, 0, 0.8);
+    const { target } = c;
+    const mvp = c.viewProjection(800, 600);
+    c.pan(30, -20, 600);
+    const moved = c.target;
+    // The point that was at the centre is now 30 px right, 20 px up.
+    const p = projectPoint(c.viewProjection(800, 600), target, 800, 600);
+    expect(p.x).toBeCloseTo(430, 3);
+    expect(p.y).toBeCloseTo(280, 3);
+    expect(moved).not.toEqual(target);
+    expect(projectPoint(mvp, target, 800, 600).x).toBeCloseTo(400, 3);
+  });
+
+  it('is levelled by the switch to the turntable only', () => {
+    const c = camera(0.7, 0.5, 0.8);
+    let n = 0;
+    c.changed.connect(() => n++);
+    c.dragMode = 'orbit';
+    c.dragMode = 'pan';
+    expect(c.roll).toBe(0.8);
+    expect(n).toBe(0);
+    c.dragMode = 'rotate';
+    expect(c.roll).toBe(0);
     expect(n).toBe(1);
   });
 });
