@@ -5,6 +5,11 @@ All notable changes to napari-js are documented here. The format roughly follows
 
 ## [Unreleased]
 
+## [0.21.0]
+
+3D scenes can be turned freely around the screen's axes, and tilted all the way over: neither 3D
+rotation has a vertical limit any more.
+
 ### Added
 
 - **Free 3D rotation: the `'orbit'` drag mode.** `setCameraDragMode('orbit')` turns the scene around
