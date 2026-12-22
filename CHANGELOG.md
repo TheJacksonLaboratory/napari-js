@@ -14,11 +14,26 @@ All notable changes to napari-js are documented here. The format roughly follows
   code, the camera's turn around its line of sight, and the world direction that is up on screen.
   `pan` follows a rolled camera.
 
+### Changed
+
+- **`Camera3D.elevation` can take any value**, no longer only within ±90°. Code that builds its own
+  view matrix must take `Camera3D.up()`, not +y, as up.
+- **Setting `Camera3D.dragMode` to `'rotate'` levels a rolled camera** (`roll = 0`) and emits
+  `changed`: a turntable's axis is vertical.
+
 ### Fixed
 
 - **3D rotation has no vertical limit.** `Camera3D.orbit` clamped the elevation to ±90°, so a volume
   could be spun endlessly but never turned over. It now goes over the poles, without a jump. A
   turntable drag that starts upside down still moves the near side with the pointer horizontally.
+
+## [0.20.1]
+
+A zoomed tiled image keeps every channel at the best resolution already loaded while its tiles
+load, and stops fetching the tiles the view has left.
+
+### Fixed
+
 - **A tiled image keeps the best resolution at hand while tiles load, for every layer.** Zooming in
   dropped every tile still loading to the COARSEST level, and an additive layer (each channel of a
   multichannel image but the first) drew nothing at all until its own tiles arrived: one channel,
@@ -36,10 +51,6 @@ All notable changes to napari-js are documented here. The format roughly follows
 
 ### Changed
 
-- **`Camera3D.elevation` can take any value**, no longer only within ±90°. Code that builds its own
-  view matrix must take `Camera3D.up()`, not +y, as up.
-- **Setting `Camera3D.dragMode` to `'rotate'` levels a rolled camera** (`roll = 0`) and emits
-  `changed`: a turntable's axis is vertical.
 - **The image shader takes the part of the texture to draw (`uvRect`).** Its uniform block grows
   from 28 to 32 floats (internal to the image visuals). A tiled fallback draws part of a coarser
   tile; a whole image or tile draws all of it, as before.
