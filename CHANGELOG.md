@@ -5,8 +5,19 @@ All notable changes to napari-js are documented here. The format roughly follows
 
 ## [Unreleased]
 
+### Added
+
+- **Free 3D rotation: the `'orbit'` drag mode.** `setCameraDragMode('orbit')` turns the scene around
+  the screen's own axes, in any direction, where `'rotate'` (the default) stays a turntable around
+  the world's vertical axis. `Camera3D` gains `orbitFree(dYaw, dPitch)`, `roll` and `up()`.
+  Switching to `'rotate'` levels the camera (`roll = 0`).
+
 ### Fixed
 
+- **3D rotation has no vertical limit.** `Camera3D.orbit` clamped the elevation to ±90°, so a volume
+  could be spun endlessly but never turned over. It now goes over the poles. Code that reads
+  `elevation` may see any value, and code that builds its own view matrix must take
+  `Camera3D.up()` rather than +y as up.
 - **A tiled image keeps the best resolution at hand while tiles load, for every layer.** Zooming in
   dropped every tile still loading to the COARSEST level, and an additive layer (each channel of a
   multichannel image but the first) drew nothing at all until its own tiles arrived: one channel,

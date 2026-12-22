@@ -7,9 +7,9 @@ export interface OrbitControlOptions {
 }
 
 /**
- * Attach orbit controls to a canvas. A pointer drag does `camera.dragMode` — rotate
- * (azimuth/elevation), pan (translate the target), or zoom (dolly) — and the wheel always
- * dollies. Returns a detach function.
+ * Attach orbit controls to a canvas. A pointer drag does `camera.dragMode` — rotate (turntable:
+ * azimuth/elevation), orbit (free, around the screen's axes), pan (translate the target), or zoom
+ * (dolly) — and the wheel always dollies. Returns a detach function.
  */
 export function attachOrbitControls(
   canvas: HTMLCanvasElement,
@@ -20,11 +20,15 @@ export function attachOrbitControls(
   let dragging = false;
   let lastX = 0;
   let lastY = 0;
+  let spin = 1;
 
   const onPointerDown = (e: PointerEvent): void => {
     dragging = true;
     lastX = e.clientX;
     lastY = e.clientY;
+    // Upside down, the turntable spins the other way on screen: turn it back, so the scene follows
+    // the pointer. Fixed for the whole drag, or it would flip under the hand at the pole.
+    spin = Math.cos(camera.elevation) < 0 ? -1 : 1;
     canvas.setPointerCapture(e.pointerId);
   };
 
@@ -38,8 +42,10 @@ export function attachOrbitControls(
       camera.pan(dx, dy, canvas.clientHeight || canvas.height || 1);
     } else if (camera.dragMode === 'zoom') {
       camera.zoomBy(Math.exp(dy * 0.005));
+    } else if (camera.dragMode === 'orbit') {
+      camera.orbitFree(-dx * 0.01, -dy * 0.01);
     } else {
-      camera.orbit(-dx * 0.01, -dy * 0.01);
+      camera.orbit(-dx * 0.01 * spin, -dy * 0.01);
     }
   };
 

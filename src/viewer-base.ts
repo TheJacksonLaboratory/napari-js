@@ -84,7 +84,8 @@ export abstract class ViewerBase {
     return this.model.camera3d;
   }
 
-  /** Set what a pointer drag does in 3D: 'rotate' (default), 'pan', or 'zoom' (dolly). */
+  /** Set what a pointer drag does in 3D: 'rotate' (turntable, default), 'orbit' (free rotation),
+   *  'pan', or 'zoom' (dolly). */
   setCameraDragMode(mode: CameraDragMode): void {
     this.model.camera3d.dragMode = mode;
   }
