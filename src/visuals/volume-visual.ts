@@ -10,10 +10,11 @@ import { MAX_CLIPPING_PLANES } from '../layers/clipping';
 
 /**
  * mat4(16) + vec4 params + vec4 params2 + vec4 dims + vec4 plane + vec4 plane2 +
- * vec4 clip[MAX_CLIPPING_PLANES] + mat4 mvp(16) — the layout of `U` in volume-shader.ts.
+ * vec4 clip[MAX_CLIPPING_PLANES] + mat4 mvp(16) + vec4 extent — the layout of `U` in volume-shader.ts.
  */
 const MVP_OFFSET = 36 + 4 * MAX_CLIPPING_PLANES;
-export const VOLUME_UNIFORM_FLOATS = MVP_OFFSET + 16;
+const EXTENT_OFFSET = MVP_OFFSET + 16;
+export const VOLUME_UNIFORM_FLOATS = EXTENT_OFFSET + 4;
 const UNIFORM_BYTES = VOLUME_UNIFORM_FLOATS * 4;
 const STEPS = 192;
 
@@ -57,6 +58,12 @@ export function packVolumeUniforms(
   out.fill(0, 36, MVP_OFFSET);
   clipping.forEach((p, i) => out.set(halfSpace(p), 36 + 4 * i));
   out.set(mvp, MVP_OFFSET);
+  // extent: the world box's proportions (only they matter to an angle).
+  const [sx, sy, sz] = layer.voxelSize;
+  const size = [layer.width * sx, layer.height * sy, layer.depth * sz];
+  const longest = Math.max(...size.map(Math.abs));
+  size.forEach((s, i) => (out[EXTENT_OFFSET + i] = s / longest));
+  out[EXTENT_OFFSET + 3] = 0;
 }
 
 /**

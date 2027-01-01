@@ -28,6 +28,7 @@ struct U {
   plane2 : vec4<f32>,   // half thickness (voxels), clipping plane count, 0, 0
   clip : array<vec4<f32>, 6>,  // clipping planes as plane is; a sample is kept where dot(n, p) + w >= 0
   mvp : mat4x4<f32>,    // volume [0,1]^3 space → clip space: the depth a sample is written at
+  extent : vec4<f32>,   // the box's world size over its longest side, 0: world angles for the lighting
 };
 @group(0) @binding(0) var<uniform> u : U;
 @group(0) @binding(1) var volSamp : sampler;
@@ -197,10 +198,17 @@ fn fs(in : VSOut) -> FSOut {
         let gx = sampleWindowed(pos + vec3<f32>(e, 0.0, 0.0)) - sampleWindowed(pos - vec3<f32>(e, 0.0, 0.0));
         let gy = sampleWindowed(pos + vec3<f32>(0.0, e, 0.0)) - sampleWindowed(pos - vec3<f32>(0.0, e, 0.0));
         let gz = sampleWindowed(pos + vec3<f32>(0.0, 0.0, e)) - sampleWindowed(pos - vec3<f32>(0.0, 0.0, e));
-        // The density gradient points into the surface: the outward normal is its negation.
-        let n = normalize(-vec3<f32>(gx, gy, gz) + vec3<f32>(1e-5));
+        let g = vec3<f32>(gx, gy, gz);
         // Lit from the eye, so the side on screen is never in the dark, however the camera is turned.
-        let lambert = max(dot(n, -normalize(rd)), 0.0) * 0.8 + 0.2;
+        // The angle is the world's, not the unit box's: a direction scales with the box, a gradient
+        // by the inverse.
+        let toEye = -normalize(rd * u.extent.xyz);
+        // The density gradient points into the surface: the outward normal is its negation. Inside
+        // even material (a clipping plane's cut, tissue up to the box's side) there is none: the cut
+        // is drawn as facing the eye.
+        var n = toEye;
+        if (length(g) > 1e-4) { n = -normalize(g / u.extent.xyz); }
+        let lambert = max(dot(n, toEye), 0.0) * 0.8 + 0.2;
         col = shade(tw) * lambert;
         acc = opacity;
         tAt = t;

@@ -9,6 +9,8 @@ All notable changes to napari-js are documented here. The format roughly follows
 
 - **The isosurface is lit from the camera** (`VolumeLayer` with `rendering: 'iso'`). Its light had one
   fixed direction in the volume, so the surface was almost black seen from the other side.
+  The angle is the world's, so a stretched volume (`voxelSize`) is shaded right, and a cut through even
+  material, which has no surface of its own, is fully lit.
 
 ## [0.21.0]
 

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it } from 'vitest';
 
-import { MultiChannelVolumeView, type Viewer } from '../../src';
+import { Colormap, MultiChannelVolumeView, type Viewer } from '../../src';
 import {
   SIZE,
   SOFTWARE,
@@ -105,6 +105,58 @@ describeGpu('3D layers on the GPU', () => {
     expect(front).toBeGreaterThan(100);
     // A face turned away from the eye is darker.
     expect(await seenFrom(0.6)).toBeLessThan(front - TOL);
+  });
+
+  /** Every value white, so that a pixel of the isosurface is its lighting alone. */
+  const white = new Colormap('white', [
+    { t: 0, color: [1, 1, 1] },
+    { t: 1, color: [1, 1, 1] },
+  ]);
+
+  it('lights the iso-surface by world angles in a stretched volume', async () => {
+    // 4:1:1 in the world, seen along (1, 0, 1): the +x and the +z face are both at 45°.
+    viewer.addVolume(cubeVolume(32, 6, 255), 32, 32, 32, {
+      rendering: 'iso',
+      isoThreshold: 0.5,
+      colormap: white,
+      voxelSize: [4, 1, 1],
+    });
+    const cam = viewer.camera3d;
+    cam.azimuth = Math.PI / 4;
+    cam.elevation = 0;
+    // The edge between the two faces in the middle, from far away: nearly parallel rays.
+    cam.target = [4 * 6.5, 0, 6.5];
+    cam.fov = 0.1;
+    cam.distance = 600;
+    const px = await viewer.readDisplayedPixels();
+    const zFace = pixel(px, C - 5, C)[0];
+    const xFace = pixel(px, C + 4, C)[0];
+    const expected = 255 * (0.2 + 0.8 * Math.SQRT1_2);
+    expect(Math.abs(zFace - expected)).toBeLessThanOrEqual(3 * TOL);
+    expect(Math.abs(xFace - expected)).toBeLessThanOrEqual(3 * TOL);
+  });
+
+  it('lights even material without a surface of its own as facing the camera, from every side', async () => {
+    const layer = viewer.addVolume(new Uint8Array(16 ** 3).fill(255), 16, 16, 16, {
+      rendering: 'iso',
+      isoThreshold: 0.5,
+      colormap: white,
+    });
+    const cuts = [[], [{ position: [7.5, 7.5, 7.5], normal: [0, 0, 1] }]] as const;
+    for (const planes of cuts) {
+      layer.clippingPlanes = planes as unknown as typeof layer.clippingPlanes;
+      for (const [azimuth, elevation] of [
+        [0, 0],
+        [Math.PI, 0],
+        [0.7, 0.5],
+        [0.7, Math.PI + 0.5],
+      ]) {
+        viewer.camera3d.azimuth = azimuth;
+        viewer.camera3d.elevation = elevation;
+        const [r] = pixel(await viewer.readDisplayedPixels(), C, C);
+        expect(r).toBeGreaterThan(255 - TOL);
+      }
+    }
   });
 
   it('adds channels: a red and a green cube make yellow; a hidden channel drops out', async () => {
