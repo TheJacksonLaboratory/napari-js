@@ -5,6 +5,10 @@ All notable changes to napari-js are documented here. The format roughly follows
 
 ## [Unreleased]
 
+## [0.21.1]
+
+Isosurfaces are lit from the camera, so they can be seen from every side.
+
 ### Changed
 
 - **The isosurface is lit from the camera** (`VolumeLayer` with `rendering: 'iso'`). Its light had one
