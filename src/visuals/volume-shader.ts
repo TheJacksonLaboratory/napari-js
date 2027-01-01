@@ -199,8 +199,8 @@ fn fs(in : VSOut) -> FSOut {
         let gz = sampleWindowed(pos + vec3<f32>(0.0, 0.0, e)) - sampleWindowed(pos - vec3<f32>(0.0, 0.0, e));
         // The density gradient points into the surface: the outward normal is its negation.
         let n = normalize(-vec3<f32>(gx, gy, gz) + vec3<f32>(1e-5));
-        let lightDir = normalize(vec3<f32>(0.5, 0.7, 1.0));
-        let lambert = max(dot(n, lightDir), 0.0) * 0.8 + 0.2;
+        // Lit from the eye, so the side on screen is never in the dark, however the camera is turned.
+        let lambert = max(dot(n, -normalize(rd)), 0.0) * 0.8 + 0.2;
         col = shade(tw) * lambert;
         acc = opacity;
         tAt = t;

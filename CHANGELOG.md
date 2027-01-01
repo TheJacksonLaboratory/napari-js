@@ -5,6 +5,11 @@ All notable changes to napari-js are documented here. The format roughly follows
 
 ## [Unreleased]
 
+### Changed
+
+- **The isosurface is lit from the camera** (`VolumeLayer` with `rendering: 'iso'`). Its light had one
+  fixed direction in the volume, so the surface was almost black seen from the other side.
+
 ## [0.21.0]
 
 3D scenes can be turned freely around the screen's axes, and tilted all the way over: neither 3D
