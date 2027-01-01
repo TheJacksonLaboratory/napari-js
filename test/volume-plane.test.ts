@@ -139,19 +139,24 @@ describe('VolumeLayer depiction and plane', () => {
       plane: { position: [1, 2, 1], normal: [0, 0, 2], thickness: 3 },
     });
     packVolumeUniforms(out, layer, identity());
-    expect(VOLUME_UNIFORM_FLOATS).toBe(76);
+    expect(VOLUME_UNIFORM_FLOATS).toBe(80);
     expect(Array.from(out.subarray(24, 28))).toEqual([4, 3, 2, 1]);
     expect(Array.from(out.subarray(28, 32))).toEqual([0, 0, 1, -1]);
     expect(Array.from(out.subarray(32, 36))).toEqual([1.5, 0, 0, 0]);
     expect(Array.from(out.subarray(36, 60))).toEqual(new Array(24).fill(0));
-    // The clip matrix last (the depth each pixel is written at): invMvp's inverse by default.
-    expect(Array.from(out.subarray(60))).toEqual(Array.from(identity()));
+    // The clip matrix (the depth each pixel is written at): invMvp's inverse by default.
+    expect(Array.from(out.subarray(60, 76))).toEqual(Array.from(identity()));
+    // The world box's proportions last.
+    expect(Array.from(out.subarray(76))).toEqual([1, 0.75, 0.5, 0]);
+    layer.voxelSize = [1, 2, 8];
+    packVolumeUniforms(out, layer, identity());
+    expect(Array.from(out.subarray(76))).toEqual([0.25, 0.375, 1, 0]);
     layer.depiction = 'volume';
     packVolumeUniforms(out, layer, identity());
     expect(out[27]).toBe(0);
   });
 
-  it('declares the uniform fields in the packed order, the clipping planes then the clip matrix last', () => {
+  it('declares the uniform fields in the packed order, the clipping planes, the clip matrix, the extent', () => {
     const struct = /struct U \{([\s\S]*?)\};/.exec(VOLUME_SHADER)![1];
     const fields = [...struct.matchAll(/^\s*(\w+)\s*:/gm)].map((m) => m[1]);
     expect(fields).toEqual([
@@ -163,6 +168,7 @@ describe('VolumeLayer depiction and plane', () => {
       'plane2',
       'clip',
       'mvp',
+      'extent',
     ]);
     expect(struct).toMatch(/clip : array<vec4<f32>, 6>/);
   });
