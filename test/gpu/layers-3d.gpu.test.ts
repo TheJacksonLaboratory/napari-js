@@ -79,21 +79,32 @@ describeGpu('3D layers on the GPU', () => {
     expect(Math.abs(coverage(px, 32) - mip)).toBeLessThan(0.05);
   });
 
-  // The outward normal is the negated density gradient: the faces toward the light (0.5, 0.7, 1)
-  // are lit, those away from it get the ambient term.
-  it('lights the iso-surface faces that face the light', async () => {
+  // The outward normal is the negated density gradient, and the light comes from the eye: whichever
+  // side is on screen is lit. With the normal the wrong way round it would get the ambient fifth.
+  it('lights the iso-surface from the camera, whichever side it sees', async () => {
     viewer.addVolume(cubeVolume(32, 6, 255), 32, 32, 32, {
       rendering: 'iso',
       isoThreshold: 0.5,
       colormap: 'gray',
     });
-    const faceTowardLight = async (azimuth: number) => {
+    const seenFrom = async (azimuth: number, elevation = 0) => {
       viewer.camera3d.azimuth = azimuth;
-      viewer.camera3d.elevation = 0;
+      viewer.camera3d.elevation = elevation;
       return pixel(await viewer.readDisplayedPixels(), C, C)[0];
     };
-    // The +z face (seen from +z) faces the light more than the −z face (seen from −z).
-    expect(await faceTowardLight(0)).toBeGreaterThan(await faceTowardLight(Math.PI));
+    const front = await seenFrom(0);
+    for (const [azimuth, elevation] of [
+      [Math.PI, 0],
+      [Math.PI / 2, 0],
+      [0, Math.PI / 2],
+      [0, -Math.PI / 2],
+    ]) {
+      expect(Math.abs((await seenFrom(azimuth, elevation)) - front)).toBeLessThanOrEqual(2 * TOL);
+    }
+    // The ambient term alone gives at most a fifth of full white.
+    expect(front).toBeGreaterThan(100);
+    // A face turned away from the eye is darker.
+    expect(await seenFrom(0.6)).toBeLessThan(front - TOL);
   });
 
   it('adds channels: a red and a green cube make yellow; a hidden channel drops out', async () => {
