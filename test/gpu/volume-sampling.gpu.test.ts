@@ -59,4 +59,43 @@ describeGpu('Where a volume is sampled leaves no pattern in the picture', () => 
     const [lo] = range(await viewer.readDisplayedPixels());
     expect(lo).toBeGreaterThan(90);
   });
+
+  /** Look straight down the slices, wide enough for the rays at the sides to lean. */
+  const faceOn = (distance: number, fov: number) => {
+    viewer.camera3d.azimuth = 0;
+    viewer.camera3d.elevation = 0;
+    viewer.camera3d.distance = distance;
+    viewer.camera3d.fov = fov;
+  };
+
+  it('thick slices: a sheet across them is not missed by the rays near the side (mip)', async () => {
+    const [w, h, d] = [256, 256, 32];
+    const data = new Uint8Array(w * h * d);
+    for (let i = 210; i < data.length; i += w) data[i] = 255; // x = 210
+    viewer.addVolume(data, w, h, d, { rendering: 'mip', colormap: 'gray', voxelSize: [1, 1, 16] });
+    faceOn(400, Math.PI / 4);
+    const px = await viewer.readDisplayedPixels();
+    for (let x = 44; x < SIZE; x++)
+      expect(pixel(px, x, SIZE / 2)[0], `x = ${x}`).toBeGreaterThan(100);
+  });
+
+  it('translucent: the opacity follows the length each ray crosses', async () => {
+    const [w, h, d] = [256, 256, 32];
+    viewer.addVolume(new Uint8Array(w * h * d).fill(255), w, h, d, {
+      rendering: 'translucent',
+      colormap: 'gray',
+      opacity: 0.03,
+    });
+    faceOn(100, Math.PI / 2);
+    const px = await viewer.readDisplayedPixels();
+    // White over black reads back as the opacity squared (the shader weighs the colour by it twice);
+    // the logarithm of what is let through is proportional to the length.
+    const density = (x: number) => {
+      const lean = (x + 0.5 - SIZE / 2) / (SIZE / 2); // tan of the ray's angle: the view is 90° wide
+      return -Math.log(1 - Math.sqrt(pixel(px, x, SIZE / 2)[0] / 255)) / Math.hypot(1, lean);
+    };
+    for (const x of [4, 16, 48, 60]) {
+      expect(Math.abs(density(x) / density(SIZE / 2) - 1), `x = ${x}`).toBeLessThan(0.04);
+    }
+  });
 });

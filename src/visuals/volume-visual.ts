@@ -4,6 +4,7 @@ import { DEPTH_FORMAT, type LayerVisual, type RenderView } from './layer-visual'
 import { multiply, scale3d, translate3d, invert, type Mat4 } from '../math/mat4';
 import { buildLut, LUT_SIZE } from '../color/lut';
 import { VOLUME_SHADER } from './volume-shader';
+import { volumeStep } from './volume-step';
 import { blendStateFor } from './blend';
 import { halfSpace } from '../layers/volume-plane';
 import { MAX_CLIPPING_PLANES } from '../layers/clipping';
@@ -16,9 +17,6 @@ const MVP_OFFSET = 36 + 4 * MAX_CLIPPING_PLANES;
 const EXTENT_OFFSET = MVP_OFFSET + 16;
 export const VOLUME_UNIFORM_FLOATS = EXTENT_OFFSET + 4;
 const UNIFORM_BYTES = VOLUME_UNIFORM_FLOATS * 4;
-/** The fewest and the most samples over the box's diagonal: one per voxel, between the two. */
-const MIN_STEPS = 192;
-const MAX_STEPS = 512;
 
 /**
  * Pack the per-frame uniforms (layout in volume-shader.ts) into `out`. Pure, so the packing —
@@ -40,8 +38,7 @@ export function packVolumeUniforms(
   out[19] = layer.opacity;
   out[20] = layer.renderingCode();
   out[21] = layer.isoThreshold;
-  const voxels = Math.ceil(Math.hypot(layer.width, layer.height, layer.depth));
-  out[22] = Math.min(Math.max(voxels, MIN_STEPS), MAX_STEPS);
+  out[22] = volumeStep([layer.width, layer.height, layer.depth], mvp, invMvp);
   out[23] = layer.invert ? 1 : 0;
   // dims: the voxel grid (the shader maps texture space to data coordinates) and the depiction.
   out[24] = layer.width;

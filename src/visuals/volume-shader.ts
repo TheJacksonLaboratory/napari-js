@@ -28,7 +28,7 @@ export const VOLUME_SHADER = /* wgsl */ `
 struct U {
   invMvp : mat4x4<f32>,
   params : vec4<f32>,   // climLo, climHi (normalized 0..1), gamma, opacity
-  params2 : vec4<f32>,  // renderingCode (0=mip,1=translucent,2=iso), isoThreshold, steps over the box's diagonal, invert
+  params2 : vec4<f32>,  // renderingCode (0=mip,1=translucent,2=iso), isoThreshold, step between sample planes (in t), invert
   dims : vec4<f32>,     // width, height, depth (voxels), depiction (0 volume, 1 plane)
   plane : vec4<f32>,    // the depicted plane: unit normal (data coords), -dot(normal, position)
   plane2 : vec4<f32>,   // half thickness (voxels), clipping plane count, 0, 0
@@ -58,7 +58,7 @@ fn depthOf(pos : vec3<f32>) -> f32 {
   return clamp(c.z / c.w, 0.0, 1.0);
 }
 
-// The steps a translucent sample's opacity is given for: with more of them, each counts for less.
+// A translucent sample's opacity is the one of this part of the box's diagonal; a shorter step counts for less.
 const OPACITY_STEPS = 192.0;
 // Halvings of the step an iso-surface was crossed in.
 const ISO_HALVINGS = 6;
@@ -169,15 +169,16 @@ fn fs(in : VSOut) -> FSOut {
   let tFar = range.y;
   // A given t is one plane parallel to the screen (it runs from the near plane to the far one), so
   // steps of one size in t, for the whole picture, put every pixel's samples on the same planes.
-  let axis = unproject(vec2<f32>(0.0), 1.0) - unproject(vec2<f32>(0.0), 0.0);
-  let diagonal = length(u.dims.xyz) / length(axis * u.dims.xyz);
-  let dt = diagonal / u.params2.z;
+  let dt = u.params2.z; // see volumeStep()
   let first = floor(tNear / dt) + 1.0;
   // The planes strictly inside the range, and its two ends.
   var last = i32(max(ceil(tFar / dt) - first, 0.0)) + 1;
   if (single) { last = 0; }
   let mode = u.params2.x;
   let opacity = u.params.w;
+  // The voxels this ray crosses per unit of t, over the box's diagonal: its own, as a ray near the side
+  // crosses more of them between two planes than one in the middle.
+  let crossed = length(rd * u.dims.xyz) / length(u.dims.xyz);
 
   var maxT = 0.0;
   var col = vec3<f32>(0.0);
@@ -203,10 +204,9 @@ fn fs(in : VSOut) -> FSOut {
         tAt = t;
       }
     } else if (mode < 1.5) {
-      // Front-to-back translucent DVR
-      // for the part of the ray since the last sample.
+      // Front-to-back translucent DVR: each sample stands for the part of the ray since the last sample.
       var a = w * opacity;
-      if (!single) { a = 1.0 - pow(max(1.0 - a, 1e-6), (t - tPrev) / diagonal * OPACITY_STEPS); }
+      if (!single) { a = 1.0 - pow(max(1.0 - a, 1e-6), (t - tPrev) * crossed * OPACITY_STEPS); }
       let c = shade(tw);
       let weight = (1.0 - acc) * a;
       col = col + weight * c;
