@@ -176,7 +176,11 @@ fn fs(in : VSOut) -> FSOut {
   var dt = u.params2.z; // see volumeStep()
   // Past the planes' budget they are more than a voxel apart for this ray: it is sampled between them
   // too, at even parts of the step so that the planes stay shared, as far as its own budget goes.
-  let moved = length(rd * u.dims.xyz) * dt;
+  // Translucent adds its samples up, so it takes two a voxel: with one, the brightness of a thin
+  // structure would depend on where the planes fall on it, and change as the camera moves.
+  let mode = u.params2.x;
+  let translucent = mode > 0.5 && mode < 1.5;
+  let moved = length(rd * u.dims.xyz) * dt * select(1.0, 2.0, translucent);
   if (!single && moved > 1.01) {
     let room = floor(MAX_SAMPLES * dt / (tFar - tNear));
     dt = dt / clamp(ceil(moved), 1.0, max(room, 1.0));
@@ -185,7 +189,6 @@ fn fs(in : VSOut) -> FSOut {
   // The planes strictly inside the range, and its two ends.
   var last = i32(max(ceil(tFar / dt) - first, 0.0)) + 1;
   if (single) { last = 0; }
-  let mode = u.params2.x;
   let opacity = u.params.w;
   // The voxels this ray crosses per unit of t, over the box's diagonal: its own, as a ray near the side
   // crosses more of them between two planes than one in the middle.
@@ -201,9 +204,10 @@ fn fs(in : VSOut) -> FSOut {
   var wSum = 0.0;
 
   var tPrev = tNear;
+  var t = tNear;
   for (var i = 0; i <= last; i = i + 1) {
-    var t = tNear;
-    if (i > 0) { t = min((first + f32(i - 1)) * dt, tFar); }
+    var tNext = tFar;
+    if (i < last) { tNext = min((first + f32(i)) * dt, tFar); }
     var pos = ro + rd * t;
     var tw = sampleT(pos);
     let w = pow(tw, u.params.z);
@@ -215,9 +219,10 @@ fn fs(in : VSOut) -> FSOut {
         tAt = t;
       }
     } else if (mode < 1.5) {
-      // Front-to-back translucent DVR: each sample stands for the part of the ray since the last sample.
+      // Front-to-back translucent DVR: each sample stands for half the way to the sample before it and
+      // half the way to the next, so a ray weighs the volume the same from either end.
       var a = w * opacity;
-      if (!single) { a = 1.0 - pow(max(1.0 - a, 1e-6), (t - tPrev) * crossed * OPACITY_STEPS); }
+      if (!single) { a = 1.0 - pow(max(1.0 - a, 1e-6), 0.5 * (tNext - tPrev) * crossed * OPACITY_STEPS); }
       let c = shade(tw);
       let weight = (1.0 - acc) * a;
       col = col + weight * c;
@@ -259,6 +264,7 @@ fn fs(in : VSOut) -> FSOut {
       }
     }
     tPrev = t;
+    t = tNext;
   }
 
   if (mode < 0.5) {

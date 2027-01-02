@@ -113,4 +113,26 @@ describeGpu('Where a volume is sampled leaves no pattern in the picture', () => 
     const parts = (d / Math.hypot(w, h, d)) * 192;
     expect(density(SIZE / 2)).toBeCloseTo(-Math.log(1 - 0.03) * parts, 1);
   });
+
+  it('translucent: a sheet on the side of the box is weighed the same from the front and from behind', async () => {
+    const [w, h, d] = [64, 64, 192];
+    const data = new Uint8Array(w * h * d).fill(255, 0, w * h); // the first slice
+    viewer.addVolume(data, w, h, d, { rendering: 'translucent', colormap: 'gray', opacity: 0.8 });
+    // Where the samples fall on a sheet this thin changes with the distance, so look from several.
+    const sides: number[][] = [[], []];
+    for (let k = 0; k < 8; k++) {
+      for (const side of [0, 1]) {
+        faceOn(605 + k / 8, 0.05);
+        viewer.camera3d.azimuth = side * Math.PI;
+        sides[side].push(pixel(await viewer.readDisplayedPixels(), SIZE / 2, SIZE / 2)[0]);
+      }
+    }
+    const [one, other] = sides.map((v) => v.reduce((x, y) => x + y) / v.length);
+    // The exact values for this sheet. From behind, its dim fall-off is in front of it.
+    expect(Math.abs(one - 148), JSON.stringify(sides)).toBeLessThan(5);
+    expect(Math.abs(other - 170), JSON.stringify(sides)).toBeLessThan(5);
+    for (const v of sides) {
+      expect(Math.max(...v) - Math.min(...v), JSON.stringify(v)).toBeLessThan(25);
+    }
+  });
 });
