@@ -79,6 +79,18 @@ describeGpu('Where a volume is sampled leaves no pattern in the picture', () => 
       expect(pixel(px, x, SIZE / 2)[0], `x = ${x}`).toBeGreaterThan(100);
   });
 
+  it('past the budget of planes, a ray that crosses little of the box still misses nothing (mip)', async () => {
+    const [w, h, d] = [256, 256, 32];
+    const data = new Uint8Array(w * h * d);
+    for (let i = 250; i < data.length; i += w) data[i] = 255; // x = 250, near the box's side
+    // So deep that the rays at the sides would need over 1,700 planes.
+    viewer.addVolume(data, w, h, d, { rendering: 'mip', colormap: 'gray', voxelSize: [1, 1, 256] });
+    faceOn(4696, 0.45);
+    const px = await viewer.readDisplayedPixels();
+    for (let x = 50; x < 60; x++)
+      expect(pixel(px, x, SIZE / 2)[0], `x = ${x}`).toBeGreaterThan(100);
+  });
+
   it('translucent: the opacity follows the length each ray crosses', async () => {
     const [w, h, d] = [256, 256, 32];
     viewer.addVolume(new Uint8Array(w * h * d).fill(255), w, h, d, {

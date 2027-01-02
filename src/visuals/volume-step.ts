@@ -21,6 +21,10 @@ function project(m: Mat4, [x, y, z]: Vec3): { p: [number, number, number]; w: nu
  * several columns in the time that one takes to pass a slice. The number of planes over the box is
  * then held between {@link MIN_PLANES} and {@link MAX_PLANES}.
  *
+ * Past {@link MAX_PLANES} the planes are more than a voxel apart. The shader then also samples at even
+ * parts between them, where that keeps the ray within as many samples. A ray that crosses up to half
+ * as many voxels inside the box always can; a longer one may step over something one voxel thin.
+ *
  * `mvp` takes the volume's [0,1]³ space to clip space, `invMvp` back; `dims` is the voxel grid.
  */
 export function volumeStep(dims: Vec3, mvp: Mat4, invMvp: Mat4): number {

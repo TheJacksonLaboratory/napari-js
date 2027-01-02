@@ -1,3 +1,5 @@
+import { MAX_PLANES } from './volume-step';
+
 // Single-pass fragment raymarch. A fullscreen quad reconstructs, per pixel, the view ray in
 // volume space (via invMVP applied to near/far clip points), intersects the [0,1]^3 box, and
 // marches a 3D texture. Modes: MIP, front-to-back translucent DVR, and iso-surface with a
@@ -60,6 +62,8 @@ fn depthOf(pos : vec3<f32>) -> f32 {
 
 // A translucent sample's opacity is the one of this part of the box's diagonal; a shorter step counts for less.
 const OPACITY_STEPS = 192.0;
+// The most samples one ray takes.
+const MAX_SAMPLES = ${MAX_PLANES}.0;
 // Halvings of the step an iso-surface was crossed in.
 const ISO_HALVINGS = 6;
 
@@ -169,7 +173,14 @@ fn fs(in : VSOut) -> FSOut {
   let tFar = range.y;
   // A given t is one plane parallel to the screen (it runs from the near plane to the far one), so
   // steps of one size in t, for the whole picture, put every pixel's samples on the same planes.
-  let dt = u.params2.z; // see volumeStep()
+  var dt = u.params2.z; // see volumeStep()
+  // Past the planes' budget they are more than a voxel apart for this ray: it is sampled between them
+  // too, at even parts of the step so that the planes stay shared, as far as its own budget goes.
+  let moved = length(rd * u.dims.xyz) * dt;
+  if (!single && moved > 1.01) {
+    let room = floor(MAX_SAMPLES * dt / (tFar - tNear));
+    dt = dt / clamp(ceil(moved), 1.0, max(room, 1.0));
+  }
   let first = floor(tNear / dt) + 1.0;
   // The planes strictly inside the range, and its two ends.
   var last = i32(max(ceil(tFar / dt) - first, 0.0)) + 1;
