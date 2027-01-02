@@ -1,3 +1,5 @@
+import { MAX_PLANES } from './volume-step';
+
 // Single-pass fragment raymarch. A fullscreen quad reconstructs, per pixel, the view ray in
 // volume space (via invMVP applied to near/far clip points), intersects the [0,1]^3 box, and
 // marches a 3D texture. Modes: MIP, front-to-back translucent DVR, and iso-surface with a
@@ -14,6 +16,12 @@
 // along the ray, so it narrows the marched range [tNear, tFar] analytically rather than testing
 // every sample. A plane at most one voxel thick is sampled once, where the ray crosses it.
 //
+// The samples lie on planes parallel to the screen, the same ones for every pixel, and not at steps
+// counted from where each ray enters the box: those change direction at the box's edges (the ray
+// enters by another face), and so did the pattern they leave in the picture. Where the ray enters and
+// leaves are sampled too, so that no part of the box is too thin to be seen. An iso-surface is then
+// located between two samples.
+//
 // Each drawn pixel writes a depth, as napari's (vispy's) volume does, so the surfaces and points
 // drawn with it are hidden where the volume is in front of them and drawn over it where they are
 // in front: MIP at its brightest sample, iso at the surface it hits, translucent at the
@@ -22,7 +30,7 @@ export const VOLUME_SHADER = /* wgsl */ `
 struct U {
   invMvp : mat4x4<f32>,
   params : vec4<f32>,   // climLo, climHi (normalized 0..1), gamma, opacity
-  params2 : vec4<f32>,  // renderingCode (0=mip,1=translucent,2=iso), isoThreshold, steps, invert
+  params2 : vec4<f32>,  // renderingCode (0=mip,1=translucent,2=iso), isoThreshold, step between sample planes (in t), invert
   dims : vec4<f32>,     // width, height, depth (voxels), depiction (0 volume, 1 plane)
   plane : vec4<f32>,    // the depicted plane: unit normal (data coords), -dot(normal, position)
   plane2 : vec4<f32>,   // half thickness (voxels), clipping plane count, 0, 0
@@ -51,6 +59,13 @@ fn depthOf(pos : vec3<f32>) -> f32 {
   let c = u.mvp * vec4<f32>(pos, 1.0);
   return clamp(c.z / c.w, 0.0, 1.0);
 }
+
+// A translucent sample's opacity is the one of this part of the box's diagonal; a shorter step counts for less.
+const OPACITY_STEPS = 192.0;
+// The most samples one ray takes.
+const MAX_SAMPLES = ${MAX_PLANES}.0;
+// Halvings of the step an iso-surface was crossed in.
+const ISO_HALVINGS = 6;
 
 @vertex
 fn vs(@builtin(vertex_index) vi : u32) -> VSOut {
@@ -129,7 +144,7 @@ fn fs(in : VSOut) -> FSOut {
     max(max(max(tmin.x, tmin.y), tmin.z), 0.0),
     min(min(tmax.x, tmax.y), 1.0 * min(tmax.z, 1.0e9)),
   );
-  var steps = i32(u.params2.z);
+  var single = false;
 
   for (var k = 0; k < i32(u.plane2.y); k = k + 1) {
     range = keepHalfSpace(range, ro, rd, u.clip[k]);
@@ -149,19 +164,38 @@ fn fs(in : VSOut) -> FSOut {
       let tp = -(dot(u.plane.xyz, toData(ro)) + u.plane.w) / b;
       if (tp < range.x || tp > range.y) { discard; }
       range = vec2<f32>(tp, tp);
-      steps = 1;
+      single = true;
     }
   }
-  if (range.y < range.x || (steps > 1 && range.y == range.x)) { discard; }
+  if (range.y < range.x || (!single && range.y == range.x)) { discard; }
 
   let tNear = range.x;
   let tFar = range.y;
-  let dt = (tFar - tNear) / f32(steps);
+  // A given t is one plane parallel to the screen (it runs from the near plane to the far one), so
+  // steps of one size in t, for the whole picture, put every pixel's samples on the same planes.
+  var dt = u.params2.z; // see volumeStep()
+  // Past the planes' budget they are more than a voxel apart for this ray: it is sampled between them
+  // too, at even parts of the step so that the planes stay shared, as far as its own budget goes.
+  // Translucent adds its samples up, so it takes two a voxel: with one, the brightness of a thin
+  // structure would depend on where the planes fall on it, and change as the camera moves.
   let mode = u.params2.x;
+  let translucent = mode > 0.5 && mode < 1.5;
+  let moved = length(rd * u.dims.xyz) * dt * select(1.0, 2.0, translucent);
+  if (!single && moved > 1.01) {
+    let room = floor(MAX_SAMPLES * dt / (tFar - tNear));
+    dt = dt / clamp(ceil(moved), 1.0, max(room, 1.0));
+  }
+  let first = floor(tNear / dt) + 1.0;
+  // The planes strictly inside the range, and its two ends.
+  var last = i32(max(ceil(tFar / dt) - first, 0.0)) + 1;
+  if (single) { last = 0; }
   let opacity = u.params.w;
+  // The voxels this ray crosses per unit of t, over the box's diagonal: its own, as a ray near the side
+  // crosses more of them between two planes than one in the middle.
+  let crossed = length(rd * u.dims.xyz) / length(u.dims.xyz);
 
   var maxT = 0.0;
-  var col = vec3<f32>(0.0);
+  var col = vec3<f32>(0.0); // premultiplied: already weighted by acc
   var acc = 0.0;
   // Where along the ray the pixel is drawn (its depth): MIP's brightest sample, iso's hit, or
   // translucent's opacity-weighted mean (tSum / wSum).
@@ -169,10 +203,13 @@ fn fs(in : VSOut) -> FSOut {
   var tSum = 0.0;
   var wSum = 0.0;
 
-  for (var i = 0; i < steps; i = i + 1) {
-    let t = tNear + (f32(i) + 0.5) * dt;
-    let pos = ro + rd * t;
-    let tw = sampleT(pos);
+  var tPrev = tNear;
+  var t = tNear;
+  for (var i = 0; i <= last; i = i + 1) {
+    var tNext = tFar;
+    if (i < last) { tNext = min((first + f32(i)) * dt, tFar); }
+    var pos = ro + rd * t;
+    var tw = sampleT(pos);
     let w = pow(tw, u.params.z);
 
     if (mode < 0.5) {
@@ -182,8 +219,10 @@ fn fs(in : VSOut) -> FSOut {
         tAt = t;
       }
     } else if (mode < 1.5) {
-      // Front-to-back translucent DVR
-      let a = w * opacity;
+      // Front-to-back translucent DVR: each sample stands for half the way to the sample before it and
+      // half the way to the next, so a ray weighs the volume the same from either end.
+      var a = w * opacity;
+      if (!single) { a = 1.0 - pow(max(1.0 - a, 1e-6), 0.5 * (tNext - tPrev) * crossed * OPACITY_STEPS); }
       let c = shade(tw);
       let weight = (1.0 - acc) * a;
       col = col + weight * c;
@@ -194,6 +233,15 @@ fn fs(in : VSOut) -> FSOut {
     } else {
       // Iso-surface: first crossing → gradient + lambert
       if (w >= u.params2.y) {
+        // Where it is crossed, between the last sample and this one.
+        var outside = tPrev;
+        var inside = t;
+        for (var k = 0; k < ISO_HALVINGS && i > 0; k = k + 1) {
+          let mid = 0.5 * (outside + inside);
+          if (sampleWindowed(ro + rd * mid) >= u.params2.y) { inside = mid; } else { outside = mid; }
+        }
+        pos = ro + rd * inside;
+        tw = sampleT(pos);
         let e = 1.0 / 128.0;
         let gx = sampleWindowed(pos + vec3<f32>(e, 0.0, 0.0)) - sampleWindowed(pos - vec3<f32>(e, 0.0, 0.0));
         let gy = sampleWindowed(pos + vec3<f32>(0.0, e, 0.0)) - sampleWindowed(pos - vec3<f32>(0.0, e, 0.0));
@@ -209,12 +257,14 @@ fn fs(in : VSOut) -> FSOut {
         var n = toEye;
         if (length(g) > 1e-4) { n = -normalize(g / u.extent.xyz); }
         let lambert = max(dot(n, toEye), 0.0) * 0.8 + 0.2;
-        col = shade(tw) * lambert;
+        col = shade(tw) * lambert * opacity;
         acc = opacity;
-        tAt = t;
+        tAt = inside;
         break;
       }
     }
+    tPrev = t;
+    t = tNext;
   }
 
   if (mode < 0.5) {
@@ -222,13 +272,13 @@ fn fs(in : VSOut) -> FSOut {
     // the brightest sample to 0 still leaves the ray empty. shade() takes the pre-gamma value
     // so invert keeps its place ahead of gamma.
     if (pow(maxT, u.params.z) <= 0.0) { discard; }
-    col = shade(maxT);
+    col = shade(maxT) * opacity;
     acc = opacity;
   }
   if (acc <= 0.0) { discard; }
   if (mode >= 0.5 && mode < 1.5) { tAt = tSum / max(wSum, 1e-9); }
   var out : FSOut;
-  out.color = vec4<f32>(col * acc, acc);
+  out.color = vec4<f32>(col, acc);
   out.depth = depthOf(ro + rd * tAt);
   return out;
 }

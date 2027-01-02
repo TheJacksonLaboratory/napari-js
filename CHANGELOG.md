@@ -5,6 +5,20 @@ All notable changes to napari-js are documented here. The format roughly follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A volume's look changed along the edges of its box, as if the axes drawn there altered it: rays were sampled
+  from where they enter the box. They are now sampled on planes parallel to the screen, at most one voxel
+  apart for any ray (in very large volumes a long ray may be sampled more coarsely; every ray had 192
+  samples), and an isosurface is located between two samples, which also removes the wood-grain pattern on it.
+  An isosurface is drawn in the colour of its threshold, a little darker than before. `translucent` opacity
+  now depends on how much of the volume a ray crosses.
+- `translucent` volumes were drawn too dark: their colour was multiplied by their opacity twice.
+
+## [0.21.1]
+
+Isosurfaces are lit from the camera, so they can be seen from every side.
+
 ### Changed
 
 - **The isosurface is lit from the camera** (`VolumeLayer` with `rendering: 'iso'`). Its light had one

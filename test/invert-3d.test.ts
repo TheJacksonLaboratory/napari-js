@@ -67,7 +67,8 @@ describe('invert in the uniforms', () => {
     packVolumeUniforms(out, layer, identity());
     expect(out[16]).toBeCloseTo(0.2, 6);
     expect(out[17]).toBeCloseTo(0.8, 6);
-    expect(Array.from(out.subarray(18, 24))).toEqual([2, 1, 2, 0.5, 192, 0]);
+    expect(Array.from(out.subarray(18, 24))).toEqual([2, 1, 2, 0.5, out[22], 0]);
+    expect(out[22]).toBeCloseTo(1 / 192, 6); // the step between sample planes
     layer.invert = true;
     packVolumeUniforms(out, layer, identity());
     expect(out[23]).toBe(1);
@@ -135,7 +136,7 @@ describe('invert matches the CPU reference (windowGamma)', () => {
     // pow(0.5, 1000) underflows to 0 in f32: the ray must stay empty (discarded), as it was before
     // invert, while shade() still gets the pre-gamma maximum so invert precedes gamma.
     expect(VOLUME_SHADER).toMatch(
-      /if \(pow\(maxT, u\.params\.z\) <= 0\.0\) \{ discard; \}\s*col = shade\(maxT\);/,
+      /if \(pow\(maxT, u\.params\.z\) <= 0\.0\) \{ discard; \}\s*col = shade\(maxT\) \* opacity;/,
     );
     expect(VOLUME_SHADER).not.toMatch(/if \(maxT <= 0\.0\)/);
   });
