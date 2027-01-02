@@ -136,7 +136,7 @@ describe('invert matches the CPU reference (windowGamma)', () => {
     // pow(0.5, 1000) underflows to 0 in f32: the ray must stay empty (discarded), as it was before
     // invert, while shade() still gets the pre-gamma maximum so invert precedes gamma.
     expect(VOLUME_SHADER).toMatch(
-      /if \(pow\(maxT, u\.params\.z\) <= 0\.0\) \{ discard; \}\s*col = shade\(maxT\);/,
+      /if \(pow\(maxT, u\.params\.z\) <= 0\.0\) \{ discard; \}\s*col = shade\(maxT\) \* opacity;/,
     );
     expect(VOLUME_SHADER).not.toMatch(/if \(maxT <= 0\.0\)/);
   });

@@ -181,7 +181,7 @@ fn fs(in : VSOut) -> FSOut {
   let crossed = length(rd * u.dims.xyz) / length(u.dims.xyz);
 
   var maxT = 0.0;
-  var col = vec3<f32>(0.0);
+  var col = vec3<f32>(0.0); // premultiplied: already weighted by acc
   var acc = 0.0;
   // Where along the ray the pixel is drawn (its depth): MIP's brightest sample, iso's hit, or
   // translucent's opacity-weighted mean (tSum / wSum).
@@ -241,7 +241,7 @@ fn fs(in : VSOut) -> FSOut {
         var n = toEye;
         if (length(g) > 1e-4) { n = -normalize(g / u.extent.xyz); }
         let lambert = max(dot(n, toEye), 0.0) * 0.8 + 0.2;
-        col = shade(tw) * lambert;
+        col = shade(tw) * lambert * opacity;
         acc = opacity;
         tAt = inside;
         break;
@@ -255,13 +255,13 @@ fn fs(in : VSOut) -> FSOut {
     // the brightest sample to 0 still leaves the ray empty. shade() takes the pre-gamma value
     // so invert keeps its place ahead of gamma.
     if (pow(maxT, u.params.z) <= 0.0) { discard; }
-    col = shade(maxT);
+    col = shade(maxT) * opacity;
     acc = opacity;
   }
   if (acc <= 0.0) { discard; }
   if (mode >= 0.5 && mode < 1.5) { tAt = tSum / max(wSum, 1e-9); }
   var out : FSOut;
-  out.color = vec4<f32>(col * acc, acc);
+  out.color = vec4<f32>(col, acc);
   out.depth = depthOf(ro + rd * tAt);
   return out;
 }

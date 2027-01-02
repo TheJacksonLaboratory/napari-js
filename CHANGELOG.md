@@ -12,6 +12,7 @@ All notable changes to napari-js are documented here. The format roughly follows
   for any ray (192 to 1024 planes over the box, where every ray had 192 samples), and an isosurface is located between two samples, which also removes the
   wood-grain pattern on it. An isosurface is drawn in the colour of its threshold, a little darker than before.
   `translucent` opacity now depends on how much of the volume a ray crosses.
+- `translucent` volumes were drawn too dark: their colour was multiplied by their opacity twice.
 
 ## [0.21.1]
 

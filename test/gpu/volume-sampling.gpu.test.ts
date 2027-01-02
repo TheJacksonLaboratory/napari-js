@@ -88,14 +88,17 @@ describeGpu('Where a volume is sampled leaves no pattern in the picture', () => 
     });
     faceOn(100, Math.PI / 2);
     const px = await viewer.readDisplayedPixels();
-    // White over black reads back as the opacity squared (the shader weighs the colour by it twice);
-    // the logarithm of what is let through is proportional to the length.
+    // White over black reads back as the opacity; the logarithm of what is let through is
+    // proportional to the length.
     const density = (x: number) => {
       const lean = (x + 0.5 - SIZE / 2) / (SIZE / 2); // tan of the ray's angle: the view is 90° wide
-      return -Math.log(1 - Math.sqrt(pixel(px, x, SIZE / 2)[0] / 255)) / Math.hypot(1, lean);
+      return -Math.log(1 - pixel(px, x, SIZE / 2)[0] / 255) / Math.hypot(1, lean);
     };
     for (const x of [4, 16, 48, 60]) {
       expect(Math.abs(density(x) / density(SIZE / 2) - 1), `x = ${x}`).toBeLessThan(0.04);
     }
+    // And it is the opacity asked for: 0.03 for each 192nd of the box's diagonal.
+    const parts = (d / Math.hypot(w, h, d)) * 192;
+    expect(density(SIZE / 2)).toBeCloseTo(-Math.log(1 - 0.03) * parts, 1);
   });
 });
