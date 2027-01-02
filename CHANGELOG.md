@@ -12,6 +12,14 @@ All notable changes to napari-js are documented here. The format roughly follows
   The angle is the world's, so a stretched volume (`voxelSize`) is shaded right, and a cut through even
   material, which has no surface of its own, is fully lit.
 
+### Fixed
+
+- A volume's look changed along the edges of its box, as if the axes drawn there altered it: rays were sampled from where
+  they enter the box. They are now sampled on planes parallel to the screen, one sample per voxel (192 to 512 over the
+  box's diagonal, where every ray had 192), and an isosurface is located between two samples, which also removes the
+  wood-grain pattern on it. An isosurface is drawn in the colour of its threshold, a little darker than before.
+  `translucent` opacity now depends on how much of the volume a ray crosses.
+
 ## [0.21.0]
 
 3D scenes can be turned freely around the screen's axes, and tilted all the way over: neither 3D
